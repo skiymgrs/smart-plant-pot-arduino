@@ -8,16 +8,20 @@ const int soilPin = A0;     // ขาวัดความชื้นดิน
 const int ldrPin = A1;      // ขาวัดแสง LDR
 const int buttonPin = 2;    // ขาปุ่มกดสลับหน้าจอ (ต่อเข้า D2)
 
+unsigned long lastButtonChangeTime = 0;
+const unsigned long debounceDelay = 120; // ปรับเพิ่ม/ลดได้ตามอาการปุ่มจริง
+
 int displayMode = 1;        // 0 = หน้าความชื้นดิน, 1 = หน้าค่าแสง
 int lastButtonState = HIGH;
 unsigned long lastUpdateTime = 0; // ตัวแปรจับเวลาอัปเดตหน้าจอ
+bool forceUpdate = true;
 
 void setup() {
   Serial.begin(9600); // เปิด Serial Monitor เพื่อช่วยเช็กการทำงานของปุ่ม
   lcd.init();
   lcd.backlight();
-  
-  pinMode(buttonPin, INPUT_PULLUP); 
+
+  pinMode(buttonPin, INPUT_PULLUP);
 
   lcd.setCursor(0, 0);
   lcd.print("Smart Plant Pot");
@@ -28,22 +32,33 @@ void setup() {
 }
 
 void loop() {
-  // 1. เช็กการกดปุ่มตลอดเวลาโดยไม่มี delay มาขวาง
+  // 1. เช็กการกดปุ่มแบบ debounce โดยไม่มี delay มาขวาง
   int buttonState = digitalRead(buttonPin);
-  
-  if (lastButtonState == HIGH && buttonState == LOW) {
-    displayMode = !displayMode; // สลับโหมด 0 และ 1
-    Serial.print("Button Pressed! Mode: ");
-    Serial.println(displayMode);
-    lcd.clear();
-    // delay(50); // กันปุ่มเบิ้ล (Debounce)
-  }
-  lastButtonState = buttonState;
 
-  // 2. อัปเดตค่าบนหน้าจอทุกๆ 200 มิลลิวินาที (แทนการใช้ delay ท้ายลูป)
-  if (millis() - lastUpdateTime >= 200) {
+  if (buttonState != lastButtonState) {
+    lastButtonChangeTime = millis();
+    lastButtonState = buttonState;
+  }
+
+  if ((millis() - lastButtonChangeTime) >= debounceDelay) {
+    static int stableButtonState = HIGH;
+    if (buttonState != stableButtonState) {
+      stableButtonState = buttonState;
+      if (stableButtonState == LOW) {
+        displayMode = !displayMode;
+        Serial.print("Button Pressed! Mode: ");
+        Serial.println(displayMode);
+        lcd.clear();
+        forceUpdate = true;
+      }
+    }
+  }
+
+  // 2. อัปเดตค่าบนหน้าจอทุกๆ 200 ms หรือทันทีหลังเปลี่ยนโหมด
+  if (forceUpdate || (millis() - lastUpdateTime >= 200)) {
     lastUpdateTime = millis();
-    
+    forceUpdate = false;
+
     int soilValue = analogRead(soilPin);
     int lightValue = analogRead(ldrPin);
 
